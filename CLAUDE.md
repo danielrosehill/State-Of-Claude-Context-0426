@@ -16,6 +16,22 @@ This is an **openly-logged research question space**. The interaction pattern is
 
 Unlike `deep-research`, there is no single central question — this is a growing reference of related questions around a theme. Unlike `technical`, the scope is not limited to APIs/tooling.
 
+## Repo layout
+
+```
+State-Of-Claude-Context-0426/
+├── CLAUDE.md              # this file — workspace conventions
+├── README.md
+├── questions/             # one .md per posed question (YYMMDD-<slug>.md)
+├── answers/               # paired longform response per question (same slug)
+├── sources/               # logged sources cited in answers (YYMMDD-<slug>.md)
+├── context/               # long-lived framing, definitions, prior-art notes
+├── notes/                 # scratch thinking; excluded from consolidated exports
+└── outputs/               # consolidated exports (consolidated-<label>-YYMMDD.md) + INDEX.md
+```
+
+Every new Q&A produces **three** artefacts minimum: `questions/<slug>.md`, `answers/<slug>.md`, and at least one file in `sources/` cited in the answer's front-matter.
+
 ## Startup
 
 Run `/research-space:research-init` at the start of each session to load prior Q&A state, context, and any consolidated outputs.
@@ -74,6 +90,7 @@ confidence: high | medium | low
 
 ## Rules
 
+- **Always ground in live docs.** Canonical source is the Claude Code documentation at https://code.claude.com/docs/en/overview — fetch the relevant page(s) before answering and log them under `sources/`. Training-era recall about Claude Code primitives goes stale fast; this repo's whole purpose is capturing the *current* state, so never substitute memory for a live fetch when the doc URL is reachable.
 - Preserve the user's phrasing of the question — do not reword beyond fixing obvious transcription slips.
 - Every non-obvious claim in an answer must cite at least one source file.
 - Mark speculation plainly — `(speculation)` inline or `confidence: low` in front-matter.
