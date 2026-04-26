@@ -1,7 +1,8 @@
 ---
 question: 260423-plugin-context-load.md
 answered: 2026-04-23
-sources: [sources/260423-live-system-prompt-observation.md, sources/260423-claude-code-plugins-docs.md]
+revised: 2026-04-26
+sources: [sources/260423-live-system-prompt-observation.md, sources/260423-claude-code-plugins-docs.md, sources/260426-docs-skills-context-budget.md]
 confidence: high
 ---
 
@@ -41,16 +42,21 @@ Cost per tool ≈ 40-80 characters. Several hundred tools still fits in a few KB
 
 ### 2. Skills / slash commands — eager metadata, full body lazy
 
-Skills **are** slash commands in the current harness — there is no separate "user-level slash commands" channel anymore (the old `.claude/commands/` path still works but maps to the same registry). The system prompt enumerates every enabled skill with its name and a truncated one-liner description, e.g.:
+Skills **are** slash commands in the current harness — there is no separate "user-level slash commands" channel anymore (the old `.claude/commands/` path still works but maps to the same registry). The system prompt enumerates every enabled skill with its name and its `description` (combined with `when_to_use` if set). The **SKILL.md body is NOT loaded** until the user (or model) invokes the skill via the `Skill` tool.
 
-> - `claude-transcription:clean-transcript: Remove filler words, false starts,…`
-> - `repo-mgmt:janitor-organisation: Reorganise the repository structure…`
+How much of the description survives depends on two limits documented in `code.claude.com/docs/en/skills`:
 
-Descriptions are capped at ~80-100 chars (I can see them truncated with `…`). The **SKILL.md body is NOT loaded** until the user (or model) invokes the skill via the `Skill` tool.
+- **Per-entry cap: 1,536 characters** — the combined `description` + `when_to_use` is hard-truncated at this length per skill, regardless of overall budget.
+- **Listing-wide budget: dynamic, ~1% of the context window with an 8,000-char fallback** — configurable via the `SLASH_COMMAND_TOOL_CHAR_BUDGET` env var. *All skill names are always included*; only descriptions get shortened to fit. When you have many skills and breach the budget, descriptions are trimmed across the listing — which can strip the keywords the orchestrator needs to route to a skill.
 
-So per skill, startup cost is ~1 line. In this session there are roughly 400+ skills listed, which adds up — the skill block is one of the largest single contributors to the system prompt — but each individual skill is cheap. A plugin that ships 20 skills adds maybe 2 KB.
+So per skill, startup cost can be anywhere from a single line to ~1,500 chars (~375 tokens) of description. A plugin that ships 20 verbosely-described skills can easily add 7,000+ tokens to the eager system prompt before any of them runs. The skill listing is one of the largest single contributors to the system prompt in heavy installs.
 
-Worth flagging: the description line is the *trigger surface* for model-invoked skills. If a plugin writes weak descriptions, the skill is effectively invisible to the model even though it costs context to list. Description quality and eager-loading interact directly.
+Two frontmatter switches change the loading behaviour and are the most useful levers a plugin author has:
+
+- **`disable-model-invocation: true`** — removes the skill's description from the listing entirely. The skill is still invocable by the user via `/skill`, but the orchestrator pays no eager cost. This is the right default for skills with side effects (`/deploy`, `/commit`, `/release`) that the model should never auto-trigger.
+- **`user-invocable: false`** — only hides the skill from the `/` menu. The description **still loads** into context. This does not help with bloat.
+
+Worth flagging: the description line is the *trigger surface* for model-invoked skills. If a plugin writes weak descriptions, the skill is effectively invisible to the model even though it costs context to list. If a plugin writes overlong descriptions, it inflates the eager block *and* risks pushing other skills' descriptions over the listing budget where they get trimmed. Description quality, length, and eager-loading interact directly.
 
 ### 3. Subagents — eager and genuinely heavy
 
@@ -93,14 +99,15 @@ The recent shift of MCPs to lazy loading removed what was previously a dominant 
 ## Practical takeaways
 
 - Installing an MCP-heavy plugin is nearly free at startup.
-- Installing a skill-heavy plugin costs ~1 line per skill — linear but shallow. Watch total skill count, not individual skill size.
-- Installing an agent-heavy plugin is the expensive case. Each subagent with rich examples can cost hundreds of tokens eagerly.
+- Installing a skill-heavy plugin costs *up to 1,536 chars per skill*, capped listing-wide by ~1% of the context window (8k char fallback). Watch description length, not just skill count — a plugin with 10 verbose skills can outweigh a plugin with 50 terse ones.
+- Installing an agent-heavy plugin is the most expensive case. Each subagent with rich `<example>` blocks can cost hundreds of tokens eagerly.
 - Hooks are the cheapest way for a plugin to add automated behavior (zero context cost) — but they can only run deterministic shell commands, not reason.
+- For plugin authors: mark side-effecting skills with `disable-model-invocation: true` so their descriptions don't load. `user-invocable: false` does *not* save context — it only hides from the menu.
 - If you care about keeping the main thread lean, prefer: hooks > MCPs > skills > agents, in that order, for equivalent functionality.
 
 ## Open questions / follow-ups
 
-- Are skill descriptions truncated at a fixed character limit, or is there a token budget applied across the whole skill block? (Observed truncation at ~80-100 chars but not confirmed.)
 - Does `/reload-plugins` re-issue the full system prompt or diff-patch it? Relevant for long sessions.
 - When a plugin ships both a skill and a matching slash-command file in `commands/`, do both get listed, or deduplicated?
 - What exactly triggers an MCP tool schema to be loaded — only explicit `ToolSearch`, or does the harness pre-fetch based on recent use? (speculation: probably pure on-demand, but worth verifying.)
+- When the listing-wide budget is breached, *which* descriptions get shortened — uniformly across all skills, or selectively (e.g. longest first)? Documentation says "shortened to fit" but doesn't specify the algorithm.
